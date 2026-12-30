@@ -128,11 +128,23 @@ tohumla (`SEARCH_SEEDS`, `src/utils/asortiClient.js`) ayrı worker'larda çalı�
 eşitlikte ilk tohum). Tohumlar sabit olduğu için sonuç her makinede aynıdır; çok
 çekirdekli makinede süre tek çalıştırmaya yakındır (en çok `çekirdek − 1` worker).
 
-### Top sonu kontrolü (yalnızca uyarı)
-`checkRollFit` (fabrics.js) planı değiştirmez. Her havuzun toplarını **tam kat**
-olarak böler ve top sonu eklemesi yapılmazsa çıkmayabilecek katları
-`stats.rollShortLayers` / `stats.rollShort` olarak verir; sonuç ekranında turuncu
-uyarı olarak görünür. Ekleme yapılıyorsa bu uyarı dikkate alınmayabilir.
+### Tam kat kuralı (top sonu eklenmiyor)
+Sahada top sonları eklenmiyor (Gökhan, 30.12.2026): her kat tek bir toptan serilir,
+topun pastal boyuna yetmeyen artığı kat çıkarmaz. `wholeLayersPerRoll: true` (varsayılan):
+
+- `packWholeLayers` (fabrics.js) blokları toplara tam kat olarak yerleştirir: uzun
+  pastaldan kısaya, her blok için en dolu toptan başlayarak. Sıra yalnızca bloğun
+  içeriğine bağlı, aynı plan hep aynı yerleşimi verir.
+- Arama önce eskisi gibi lot×çekme toplamıyla plan kurar. Toptan çıkmayan kat varsa o
+  havuzun kullanılabilir metrajını eksik kadar düşürür, mevcut planı başlangıç alıp
+  (gerekirse katları azaltarak) yeniden arar; en çok 8 tur. Diğer kurallar aynı kalır.
+- Sonuç seçiminde sıra: toptan tam çıkan plan → toleransı tutan → yüksek skor.
+- Her blok `topLayers: [{ topNo, layers }]` taşır; "Kumaşlar" alanı `12 (30), 14 (28)`
+  biçiminde top başına katı gösterir.
+- `test/validate.mjs` her topun metrajını ayrıca kontrol eder (motordan bağımsız).
+
+Top sonu ekleyen bir atölyede `wholeLayersPerRoll: false` eski havuz kontrolüne döner;
+o zaman `stats.rollShortLayers` yalnızca bilgi olarak kalır.
 
 ### Denenip alınmayanlar
 - Pastal oranında beden takası hamlesi ve "kesim eritme" geçişi: 40 senaryo × 4
@@ -142,7 +154,7 @@ uyarı olarak görünür. Ekleme yapılıyorsa bu uyarı dikkate alınmayabilir.
 
 - Kumaş kontrolü lot×çekme **havuzu** düzeyindedir; top sonu firesi optimizasyona
   girmez (birim tüketim değerinin bunu içerdiği varsayılır). Eski motorda da böyleydi.
-  Olası eksik kat artık `checkRollFit` ile ayrıca bildiriliyor.
+  Artık varsayılan olarak tam kat kuralı uygulanıyor (yukarıya bakın).
 - Kumaşın parçalı olduğu dosyalarda (CLIFTON) birkaç kesim 1–4 kat kalabiliyor.
 - İnsan planlarının yalnızca kesim sayısı ve toplam adedi elimizde; kesim kesim
   yerleşimleri fixture'larda yok.

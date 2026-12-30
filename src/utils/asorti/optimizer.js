@@ -379,6 +379,38 @@ const tryRatioMove = (pb, sol, cut, s, delta, baseCost) => {
     return null
 }
 
+// Kumaş kapasitesini aşan bir çözümü (ör. kapasite top sonu nedeniyle düşürüldükten sonra
+// gelen başlangıç çözümü) katları teker teker azaltarak kapasiteye indirir. Her adımda
+// maliyeti en az artıran kesimden bir kat alınır.
+const repairFabric = (pb, sol) => {
+    for (let idx = 0; idx < pb.cap.length; idx++) {
+        const l = Math.floor(idx / pb.NC)
+        const c = idx % pb.NC
+        let guard = 0
+        while (sol.used[idx] > pb.cap[idx] + 1e-4 && guard++ < 10000) {
+            let bestCut = null
+            let bestCost = Infinity
+            for (const cut of sol.cuts) {
+                if (cut.c !== c || cut.L[l] <= 0) continue
+                for (let i = 0; i < cut.sz.length; i++) bump(pb, sol, l, cut.sz[i], -cut.m[i])
+                sol.used[idx] -= cut.len
+                const cost = costOf(pb, sol)
+                for (let i = 0; i < cut.sz.length; i++) bump(pb, sol, l, cut.sz[i], cut.m[i])
+                sol.used[idx] += cut.len
+                if (cost < bestCost) { bestCost = cost; bestCut = cut }
+            }
+            if (!bestCut) break
+            for (let i = 0; i < bestCut.sz.length; i++) bump(pb, sol, l, bestCut.sz[i], -bestCut.m[i])
+            sol.used[idx] -= bestCut.len
+            bestCut.L[l] -= 1
+            bestCut.tot -= 1
+            if (bestCut.L[l] === 0) sol.blocks--
+        }
+    }
+    for (let k = sol.cuts.length - 1; k >= 0; k--) if (sol.cuts[k].tot === 0) removeCutAt(pb, sol, k)
+    return sol
+}
+
 const polish = (pb, sol, { transfers = true } = {}) => {
     let cost = costOf(pb, sol)
     for (let pass = 0; pass < 40; pass++) {
@@ -532,7 +564,7 @@ export const optimizeCuts = (pb, { seeds = [], iterations = 300, rng, onProgress
     const starts = []
     for (const cols of seeds) {
         const s = solFromColumns(pb, cols)
-        if (s) { polish(pb, s); starts.push(s) }
+        if (s) { repairFabric(pb, s); polish(pb, s); starts.push(s) }
     }
     starts.push(construct(pb, { beta: 1 }))
     starts.push(construct(pb, { beta: 2 }))

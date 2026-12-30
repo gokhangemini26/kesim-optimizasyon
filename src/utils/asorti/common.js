@@ -5,6 +5,9 @@ export const DEFAULT_ENGINE_PARAMS = {
     minMainPieces: 40,
     minBlockLayers: 8,
     minPartialLayers: 8,
+    // Top sonu eklemesi yapılmıyor: her kat tek bir toptan serilir (Gökhan, 30.12.2026).
+    // Ekleme yapan atölye için false: kumaş yalnızca lot×çekme toplamıyla kontrol edilir.
+    wholeLayersPerRoll: true,
     overcutFreeRatio: 0.02,
     undercutFreeRatio: 0.007,
     flexShortRatio: 0.03,

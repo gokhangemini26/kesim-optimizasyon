@@ -219,9 +219,9 @@ export default function ResultsView({ plans, summary, onBack }) {
                             {stats.rollShortLayers > 0 && (
                                 <div
                                     className="bg-orange-50 text-orange-700 px-4 py-2 rounded-xl border border-orange-100 text-sm font-bold"
-                                    title={`Toplar tam kat olarak bölününce (top sonu eklemesi yapılmazsa) karşılanamayabilecek katlar: ${(stats.rollShort || []).map(s => `Kesim ${s.cut} ${s.lot}: ${s.layers}`).join(', ')}`}
+                                    title={`Hiçbir toptan tam çıkmayan katlar: ${(stats.rollShort || []).map(s => `Kesim ${s.cut} ${s.lot}: ${s.layers}`).join(', ')}`}
                                 >
-                                    Top sonu: {stats.rollShortLayers} kat eklemesiz çıkmayabilir
+                                    Top sonu: {stats.rollShortLayers} kat toptan tam çıkmıyor
                                 </div>
                             )}
                         </div>

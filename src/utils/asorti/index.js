@@ -3,7 +3,7 @@ import { buildPools } from './pools.js'
 import { allocateColors, buildGroupDemand, proposeAllocation, unavoidableShortage } from './allocation.js'
 import { buildMainColumns } from './markers.js'
 import { buildRemainderColumns, mergeColumns } from './remainders.js'
-import { assignTops } from './fabrics.js'
+import { assignTops, checkRollFit } from './fabrics.js'
 import { buildPlans, buildAsortiMatrix, buildIntegrityMap } from './distribute.js'
 import { makeProblem, optimizeCuts, columnsFromSol, residualOf, isFeasible } from './optimizer.js'
 
@@ -49,6 +49,8 @@ const finalize = ({ input, P, cons, pools, alloc, columns, unfulfilled }) => {
         allocationOut[color] = arr.join('+')
     })
 
+    const rollFit = checkRollFit(plans, pools.subpools, cons)
+
     return {
         plans,
         asortiMatrix: buildAsortiMatrix(plans),
@@ -66,6 +68,8 @@ const finalize = ({ input, P, cons, pools, alloc, columns, unfulfilled }) => {
             availableMetraj: Math.round(availableMetraj * 100) / 100,
             utilization: availableMetraj > 0 ? Math.round((usedMetraj / availableMetraj) * 1000) / 10 : 0,
             withinTolerance: undercut <= undercutFree + 1e-9 && overcut <= overcutFree + 1e-9,
+            rollShortLayers: rollFit.shortLayers,
+            rollShort: rollFit.short,
             score: Math.round(score * 10) / 10
         }
     }
@@ -166,6 +170,15 @@ const betterResult = (a, b) => {
     if (!b) return true
     if (a.stats.withinTolerance !== b.stats.withinTolerance) return a.stats.withinTolerance
     return a.stats.score > b.stats.score
+}
+
+// Farklı tohumlarla (paralel worker'larda) üretilmiş sonuçlardan en iyisini seçer:
+// önce toleransı tutan, sonra yüksek skor (skor = az kesim, az eksik/fazla); eşitlikte
+// ilk sıradaki (en küçük tohum) kalır, böylece seçim makineden bağımsız ve tekrarlanabilir.
+export const pickBestResult = (results) => {
+    let best = null
+    for (const r of results) if (r && r.stats && betterResult(r, best)) best = r
+    return best
 }
 
 // Yeni arama: renk→lot tahsis adaylarını üretir, her biri için kesim planını

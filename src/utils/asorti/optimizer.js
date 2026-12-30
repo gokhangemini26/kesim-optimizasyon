@@ -165,8 +165,11 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
     const rem = new Float64Array(NL * NC)
     for (let i = 0; i < rem.length; i++) rem[i] = cap[i] - sol.used[i]
 
-    const candL = new Int32Array(NL * 8)
-    const candG = new Float64Array(NL * 8)
+    // Her beden için en çok 2 aday kat (tam bitirme ve bir üstü) → lot başına 2·maxSizes yer.
+    // (Önceden sabit 8 idi; maxSizesPerMarker > 4 olunca komşu lotun adaylarının üstüne yazıyordu.)
+    const CW = 2 * pb.maxSizes
+    const candL = new Int32Array(NL * CW)
+    const candG = new Float64Array(NL * CW)
     const candN = new Int32Array(NL)
     const Lc = new Int32Array(NL)
     const Gc = new Float64Array(NL)
@@ -206,10 +209,10 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
                         const r = Rp[l * NS + sz[i]]
                         if (r <= 0) continue
                         const f = Math.floor(r / m[i])
-                        if (f > 0) candL[l * 8 + n++] = f
-                        if (r % m[i]) candL[l * 8 + n++] = f + 1
+                        if (f > 0) candL[l * CW + n++] = f
+                        if (r % m[i]) candL[l * CW + n++] = f + 1
                     }
-                    for (let x = 0; x < n; x++) candG[l * 8 + x] = gain(l, candL[l * 8 + x])
+                    for (let x = 0; x < n; x++) candG[l * CW + x] = gain(l, candL[l * CW + x])
                     candN[l] = n
                 }
 
@@ -228,9 +231,9 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
                         let bg = 0
                         let clipped = false
                         for (let x = 0; x < n; x++) {
-                            const L = candL[l * 8 + x]
+                            const L = candL[l * CW + x]
                             if (L > capL) { clipped = true; continue }
-                            const g = candG[l * 8 + x]
+                            const g = candG[l * CW + x]
                             if (g > bg || (g === bg && L > bl)) { bg = g; bl = L }
                         }
                         if (clipped) {

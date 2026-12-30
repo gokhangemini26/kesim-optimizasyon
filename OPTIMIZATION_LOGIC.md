@@ -118,10 +118,31 @@ Kesim sayısı %24,9, serilen kat %23,9 azaldı. Yeni motor 34 senaryoda daha iy
 6'sında eşit, hiçbirinde daha kötü değil. İki motorda da fiziksel ihlal (kat, parça,
 metraj, tahsis dışı lot) yok.
 
+## Aralık 2026 eklemeleri
+
+### Dört sabit tohumla paralel arama
+LNS araması rastgele tohuma duyarlı: aynı dosyada tohuma göre 2–3 kesim fark
+çıkabiliyor (ör. 11S188: 7–9, 1SA100: 7–9). Arayüz artık aynı işi dört **sabit**
+tohumla (`SEARCH_SEEDS`, `src/utils/asortiClient.js`) ayrı worker'larda çalıştırır ve
+`pickBestResult` ile en iyisini seçer (önce toleransı tutan, sonra skoru yüksek;
+eşitlikte ilk tohum). Tohumlar sabit olduğu için sonuç her makinede aynıdır; çok
+çekirdekli makinede süre tek çalıştırmaya yakındır (en çok `çekirdek − 1` worker).
+
+### Top sonu kontrolü (yalnızca uyarı)
+`checkRollFit` (fabrics.js) planı değiştirmez. Her havuzun toplarını **tam kat**
+olarak böler ve top sonu eklemesi yapılmazsa çıkmayabilecek katları
+`stats.rollShortLayers` / `stats.rollShort` olarak verir; sonuç ekranında turuncu
+uyarı olarak görünür. Ekleme yapılıyorsa bu uyarı dikkate alınmayabilir.
+
+### Denenip alınmayanlar
+- Pastal oranında beden takası hamlesi ve "kesim eritme" geçişi: 40 senaryo × 4
+  tohumda kesim sayısını düşürmedi, süreyi %15–50 uzattı; eklenmedi.
+
 ## Bilinen sınırlar
 
-- Kumaş kontrolü lot×çekme **havuzu** düzeyindedir; top sonu firesi ayrıca modellenmez
-  (birim tüketim değerinin bunu içerdiği varsayılır). Eski motorda da böyleydi.
+- Kumaş kontrolü lot×çekme **havuzu** düzeyindedir; top sonu firesi optimizasyona
+  girmez (birim tüketim değerinin bunu içerdiği varsayılır). Eski motorda da böyleydi.
+  Olası eksik kat artık `checkRollFit` ile ayrıca bildiriliyor.
 - Kumaşın parçalı olduğu dosyalarda (CLIFTON) birkaç kesim 1–4 kat kalabiliyor.
 - İnsan planlarının yalnızca kesim sayısı ve toplam adedi elimizde; kesim kesim
   yerleşimleri fixture'larda yok.

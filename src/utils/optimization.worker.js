@@ -8,6 +8,7 @@ self.onmessage = (e) => {
             { orderRows, fabricRows, params: parameters },
             {
                 iterations: parameters?.iterations || 1500,
+                ...(parameters?.seed != null ? { seed: parameters.seed } : {}),
                 engineParams: parameters?.engineParams || {},
                 allocationOverride: allocationOverride || null,
                 onProgress: (i, total) => self.postMessage({ progress: { i, total } })

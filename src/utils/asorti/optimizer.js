@@ -165,8 +165,11 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
     const rem = new Float64Array(NL * NC)
     for (let i = 0; i < rem.length; i++) rem[i] = cap[i] - sol.used[i]
 
-    const candL = new Int32Array(NL * 8)
-    const candG = new Float64Array(NL * 8)
+    // Her beden için en çok 2 aday kat (tam bitirme ve bir üstü) → lot başına 2·maxSizes yer.
+    // (Önceden sabit 8 idi; maxSizesPerMarker > 4 olunca komşu lotun adaylarının üstüne yazıyordu.)
+    const CW = 2 * pb.maxSizes
+    const candL = new Int32Array(NL * CW)
+    const candG = new Float64Array(NL * CW)
     const candN = new Int32Array(NL)
     const Lc = new Int32Array(NL)
     const Gc = new Float64Array(NL)
@@ -206,10 +209,10 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
                         const r = Rp[l * NS + sz[i]]
                         if (r <= 0) continue
                         const f = Math.floor(r / m[i])
-                        if (f > 0) candL[l * 8 + n++] = f
-                        if (r % m[i]) candL[l * 8 + n++] = f + 1
+                        if (f > 0) candL[l * CW + n++] = f
+                        if (r % m[i]) candL[l * CW + n++] = f + 1
                     }
-                    for (let x = 0; x < n; x++) candG[l * 8 + x] = gain(l, candL[l * 8 + x])
+                    for (let x = 0; x < n; x++) candG[l * CW + x] = gain(l, candL[l * CW + x])
                     candN[l] = n
                 }
 
@@ -228,9 +231,9 @@ const bestCut = (pb, sol, { beta = 1, noise = 0, rng = null } = {}) => {
                         let bg = 0
                         let clipped = false
                         for (let x = 0; x < n; x++) {
-                            const L = candL[l * 8 + x]
+                            const L = candL[l * CW + x]
                             if (L > capL) { clipped = true; continue }
-                            const g = candG[l * 8 + x]
+                            const g = candG[l * CW + x]
                             if (g > bg || (g === bg && L > bl)) { bg = g; bl = L }
                         }
                         if (clipped) {
@@ -374,6 +377,38 @@ const tryRatioMove = (pb, sol, cut, s, delta, baseCost) => {
     }
     apply(-1)
     return null
+}
+
+// Kumaş kapasitesini aşan bir çözümü (ör. kapasite top sonu nedeniyle düşürüldükten sonra
+// gelen başlangıç çözümü) katları teker teker azaltarak kapasiteye indirir. Her adımda
+// maliyeti en az artıran kesimden bir kat alınır.
+const repairFabric = (pb, sol) => {
+    for (let idx = 0; idx < pb.cap.length; idx++) {
+        const l = Math.floor(idx / pb.NC)
+        const c = idx % pb.NC
+        let guard = 0
+        while (sol.used[idx] > pb.cap[idx] + 1e-4 && guard++ < 10000) {
+            let bestCut = null
+            let bestCost = Infinity
+            for (const cut of sol.cuts) {
+                if (cut.c !== c || cut.L[l] <= 0) continue
+                for (let i = 0; i < cut.sz.length; i++) bump(pb, sol, l, cut.sz[i], -cut.m[i])
+                sol.used[idx] -= cut.len
+                const cost = costOf(pb, sol)
+                for (let i = 0; i < cut.sz.length; i++) bump(pb, sol, l, cut.sz[i], cut.m[i])
+                sol.used[idx] += cut.len
+                if (cost < bestCost) { bestCost = cost; bestCut = cut }
+            }
+            if (!bestCut) break
+            for (let i = 0; i < bestCut.sz.length; i++) bump(pb, sol, l, bestCut.sz[i], -bestCut.m[i])
+            sol.used[idx] -= bestCut.len
+            bestCut.L[l] -= 1
+            bestCut.tot -= 1
+            if (bestCut.L[l] === 0) sol.blocks--
+        }
+    }
+    for (let k = sol.cuts.length - 1; k >= 0; k--) if (sol.cuts[k].tot === 0) removeCutAt(pb, sol, k)
+    return sol
 }
 
 const polish = (pb, sol, { transfers = true } = {}) => {
@@ -529,7 +564,7 @@ export const optimizeCuts = (pb, { seeds = [], iterations = 300, rng, onProgress
     const starts = []
     for (const cols of seeds) {
         const s = solFromColumns(pb, cols)
-        if (s) { polish(pb, s); starts.push(s) }
+        if (s) { repairFabric(pb, s); polish(pb, s); starts.push(s) }
     }
     starts.push(construct(pb, { beta: 1 }))
     starts.push(construct(pb, { beta: 2 }))

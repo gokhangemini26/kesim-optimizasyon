@@ -3,14 +3,14 @@ import { buildPools } from './pools.js'
 import { allocateColors, buildGroupDemand, proposeAllocation, unavoidableShortage } from './allocation.js'
 import { buildMainColumns } from './markers.js'
 import { buildRemainderColumns, mergeColumns } from './remainders.js'
-import { assignTops } from './fabrics.js'
+import { assignTops, checkRollFit } from './fabrics.js'
 import { buildPlans, buildAsortiMatrix, buildIntegrityMap } from './distribute.js'
 import { makeProblem, optimizeCuts, columnsFromSol, residualOf, isFeasible } from './optimizer.js'
 
 // Kolonlardan (kesimlerden) nihai planı, renk dağılımını ve istatistikleri üretir.
 // Top ataması havuzu tükettiği için her çağrıda taze bir havuz kopyası ister.
 const finalize = ({ input, P, cons, pools, alloc, columns, unfulfilled }) => {
-    assignTops(columns, pools.subpools, cons)
+    assignTops(columns, pools.subpools, cons, { wholeLayers: !!P.wholeLayersPerRoll })
 
     const { plans, plannedByColor, demandOf } = buildPlans({
         columns,
@@ -49,6 +49,8 @@ const finalize = ({ input, P, cons, pools, alloc, columns, unfulfilled }) => {
         allocationOut[color] = arr.join('+')
     })
 
+    const rollFit = checkRollFit(plans, pools.subpools, cons)
+
     return {
         plans,
         asortiMatrix: buildAsortiMatrix(plans),
@@ -66,6 +68,9 @@ const finalize = ({ input, P, cons, pools, alloc, columns, unfulfilled }) => {
             availableMetraj: Math.round(availableMetraj * 100) / 100,
             utilization: availableMetraj > 0 ? Math.round((usedMetraj / availableMetraj) * 1000) / 10 : 0,
             withinTolerance: undercut <= undercutFree + 1e-9 && overcut <= overcutFree + 1e-9,
+            wholeLayersPerRoll: !!P.wholeLayersPerRoll,
+            rollShortLayers: rollFit.shortLayers,
+            rollShort: rollFit.short,
             score: Math.round(score * 10) / 10
         }
     }
@@ -162,10 +167,25 @@ const columnsOfPlans = (plans) => plans.map(p => ({
     blocks: p.blocks.map(b => ({ lot: b.lot, layers: b.layers }))
 }))
 
+// Top sonu eklenmiyorsa (wholeLayersPerRoll) toptan tam kat çıkmayan plan sahada uygulanamaz:
+// böyle bir plan, kesim sayısı ne olursa olsun tam kat tutan plandan sonra gelir.
+const rollOk = (r) => !(r.stats.wholeLayersPerRoll && r.stats.rollShortLayers > 0)
+
 const betterResult = (a, b) => {
     if (!b) return true
+    if (rollOk(a) !== rollOk(b)) return rollOk(a)
+    if (!rollOk(a) && a.stats.rollShortLayers !== b.stats.rollShortLayers) return a.stats.rollShortLayers < b.stats.rollShortLayers
     if (a.stats.withinTolerance !== b.stats.withinTolerance) return a.stats.withinTolerance
     return a.stats.score > b.stats.score
+}
+
+// Farklı tohumlarla (paralel worker'larda) üretilmiş sonuçlardan en iyisini seçer:
+// önce toptan tam kat çıkan, sonra toleransı tutan, sonra yüksek skor (skor = az kesim, az eksik/fazla); eşitlikte
+// ilk sıradaki (en küçük tohum) kalır, böylece seçim makineden bağımsız ve tekrarlanabilir.
+export const pickBestResult = (results) => {
+    let best = null
+    for (const r of results) if (r && r.stats && betterResult(r, best)) best = r
+    return best
 }
 
 // Yeni arama: renk→lot tahsis adaylarını üretir, her biri için kesim planını
@@ -178,8 +198,10 @@ export const runAsortiSearch = (input, options = {}) => {
         legacyIterations = 120,
         allocationCandidates = 10,
         allocationOverride = null,
-        engineParams = {}
+        engineParams = {},
+        rollRepair = {}
     } = options
+    const RR = { rounds: 8, itersFrac: 0.5, margin: 0, ...rollRepair }
 
     const P = { ...DEFAULT_ENGINE_PARAMS, ...engineParams }
     const cons = makeCons(input.params || {})
@@ -241,21 +263,43 @@ export const runAsortiSearch = (input, options = {}) => {
     let best = null
     const perFinalist = Math.max(1, Math.floor(iterations / finalists.length))
     finalists.forEach((cand, fi) => {
-        const { sol } = optimizeCuts(cand.pb, {
-            seeds: cand.seeds,
-            iterations: perFinalist,
-            rng: mulberry32(seed + 104729 * (fi + 1)),
-            onProgress: onProgress ? (i) => onProgress(fi * perFinalist + i, iterations) : null
-        })
-        const res = finalize({
-            input, P, cons,
-            pools: buildPools(input.fabricRows || []),
-            alloc: cand.alloc,
-            columns: columnsFromSol(cand.pb, sol),
-            unfulfilled: residualOf(cand.pb, sol)
-        })
-        res.stats.engine = 'lns'
-        if (betterResult(res, best)) best = res
+        let pb = cand.pb
+        let seeds = cand.seeds
+        const rounds = P.wholeLayersPerRoll ? RR.rounds : 1
+        for (let round = 0; round < rounds; round++) {
+            const iters = round === 0 ? perFinalist : Math.max(60, Math.floor(perFinalist * RR.itersFrac))
+            const { sol } = optimizeCuts(pb, {
+                seeds,
+                iterations: iters,
+                rng: mulberry32(seed + 104729 * (fi + 1) + 7919 * round),
+                onProgress: onProgress && round === 0 ? (i) => onProgress(fi * perFinalist + i, iterations) : null
+            })
+            const res = finalize({
+                input, P, cons,
+                pools: buildPools(input.fabricRows || []),
+                alloc: cand.alloc,
+                columns: columnsFromSol(pb, sol),
+                unfulfilled: residualOf(pb, sol)
+            })
+            res.stats.engine = 'lns'
+            res.stats.rollRounds = round + 1
+            if (betterResult(res, best)) best = res
+            if (!P.wholeLayersPerRoll || res.stats.rollShortLayers === 0) break
+            // Toptan çıkmayan katlar kadar o lot×çekme havuzunun kullanılabilir metrajını düşür
+            // ve mevcut planı başlangıç alarak yeniden ara. Kurallar (80 kat, 6 parça, tahsis,
+            // toleranslar) aynı kalır; yalnızca kumaş sınırı gerçekçi hale gelir.
+            const cap = pb.cap.slice()
+            res.stats.rollShort.forEach(x => {
+                const l = pb.lots.indexOf(x.lot)
+                const c = pb.cekmes.indexOf(x.cekme)
+                if (l < 0 || c < 0) return
+                const i = l * pb.NC + c
+                const len = x.metraj / x.layers
+                cap[i] = Math.max(0, Math.min(cap[i], sol.used[i]) - x.metraj - RR.margin * len)
+            })
+            pb = { ...pb, cap }
+            seeds = [columnsFromSol(pb, sol)]
+        }
     })
 
     if (legacy) {

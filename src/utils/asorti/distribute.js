@@ -164,7 +164,7 @@ export const buildPlans = ({ columns, orderRows, byColor }) => {
             markerRatio: col.ratio,
             markerLength: col.markerLength.toFixed(2),
             rows,
-            blocks: col.blocks.map(b => ({ lot: b.lot, layers: b.layers, tops: b.tops })),
+            blocks: col.blocks.map(b => ({ lot: b.lot, layers: b.layers, tops: b.tops, ...(b.topLayers ? { topLayers: b.topLayers } : {}) })),
             fabrics: col.fabrics || '',
             note: 'Asorti'
         })

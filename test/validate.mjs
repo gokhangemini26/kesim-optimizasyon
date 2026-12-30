@@ -65,6 +65,32 @@ export const validatePlan = (result, { orderRows, fabricRows, params, enginePara
         if (plan.blocks.length > 1) multiLot++
     })
 
+    // Top sonu eklenmiyorsa (varsayılan): her kat tek bir toptan çıkmalı. Motorun verdiği
+    // top→kat yerleşimi topların gerçek metrajıyla yeniden kontrol edilir.
+    if (P.wholeLayersPerRoll) {
+        const rollMetraj = {}
+        fabricRows.forEach(f => {
+            const key = `${String(f.lot).toUpperCase()}|${f.cekme}|${String(f.topNo ?? '')}`
+            rollMetraj[key] = (rollMetraj[key] || 0) + f.metraj
+        })
+        const rollUsed = {}
+        result.plans.forEach(plan => {
+            const len = Object.entries(plan.markerRatio).reduce((s, [size, m]) => s + m * cons(size), 0)
+            plan.blocks.forEach(b => {
+                const tl = b.topLayers || []
+                const got = tl.reduce((s, r) => s + r.layers, 0)
+                if (got !== b.layers) hard.push(`kesim ${plan.id}: ${b.lot} bloğunun ${b.layers - got} katı hiçbir toptan tam çıkmıyor`)
+                tl.forEach(r => {
+                    const key = `${b.lot}|${plan.mold}|${String(r.topNo)}`
+                    rollUsed[key] = (rollUsed[key] || 0) + r.layers * len
+                })
+            })
+        })
+        Object.entries(rollUsed).forEach(([key, u]) => {
+            if (u > (rollMetraj[key] || 0) + 0.01) hard.push(`top ${key}: ${u.toFixed(2)} m kat serildi, top ${(rollMetraj[key] || 0).toFixed(2)} m`)
+        })
+    }
+
     Object.entries(used).forEach(([key, u]) => {
         if (u > (pool[key] || 0) + 0.01) hard.push(`${key} havuzunda metraj aşımı (${u.toFixed(1)} / ${(pool[key] || 0).toFixed(1)} m)`)
     })

@@ -216,6 +216,14 @@ export default function ResultsView({ plans, summary, onBack }) {
                             {stats.undercut > 0 && (
                                 <div className="bg-red-50 text-red-700 px-4 py-2 rounded-xl border border-red-100 text-sm font-bold">−{stats.undercut} Eksik</div>
                             )}
+                            {stats.rollShortLayers > 0 && (
+                                <div
+                                    className="bg-orange-50 text-orange-700 px-4 py-2 rounded-xl border border-orange-100 text-sm font-bold"
+                                    title={`Hiçbir toptan tam çıkmayan katlar: ${(stats.rollShort || []).map(s => `Kesim ${s.cut} ${s.lot}: ${s.layers}`).join(', ')}`}
+                                >
+                                    Top sonu: {stats.rollShortLayers} kat toptan tam çıkmıyor
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
